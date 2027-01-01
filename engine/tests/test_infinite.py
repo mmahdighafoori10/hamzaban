@@ -1,6 +1,7 @@
 """Tests for the Claude Code capture/recall layer. Runs hooks as real subprocesses on a temp copy of the vault code."""
 import json
 import os
+import sqlite3
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SRC))
 from redact import scrub_all  # noqa: E402
+from infinite_context import ranked  # noqa: E402
 
 
 def U(text, ts="2026-10-31T10:00:00Z"):
@@ -200,6 +202,31 @@ class TestPending(Base):
         old = self.tmp / "10-Facts" / "old.md"
         old.write_text("---\ntitle: old\nstatus: superseded\n---\nsupersededtokenxyz here\n", encoding="utf-8")
         self.assertIn("No matches", self.search("supersededtokenxyz"))
+
+
+class TestSearchRanking(unittest.TestCase):
+    def test_best_result_is_not_lost_after_250_fts_matches(self):
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.execute("CREATE TABLE docs (path TEXT PRIMARY KEY, mtime_ns INTEGER, size INTEGER, title TEXT, content TEXT, normalized TEXT)")
+            try:
+                conn.execute("CREATE VIRTUAL TABLE docs_fts USING fts5(path UNINDEXED, title, content, tokenize='unicode61')")
+            except sqlite3.OperationalError:
+                self.skipTest("SQLite FTS5 unavailable")
+            for index in range(260):
+                path = f"00-Context/candidate-{index:03}.md"
+                rowid = conn.execute("INSERT INTO docs VALUES (?,?,?,?,?,?)",
+                                     (path, 0, 0, f"Candidate {index}", "deepsearch target", "deepsearch target")).lastrowid
+                conn.execute("INSERT INTO docs_fts(rowid,path,title,content) VALUES (?,?,?,?)",
+                             (rowid, path, f"candidate {index}", "deepsearch target"))
+            best = "00-Context/z-best.md"
+            rowid = conn.execute("INSERT INTO docs VALUES (?,?,?,?,?,?)",
+                                 (best, 0, 0, "deepsearch target", "deepsearch target", "deepsearch target")).lastrowid
+            conn.execute("INSERT INTO docs_fts(rowid,path,title,content) VALUES (?,?,?,?)",
+                         (rowid, best, "deepsearch target", "deepsearch target"))
+            self.assertEqual([row["path"] for row in ranked(conn, "deepsearch target", 1)], [best])
+        finally:
+            conn.close()
 
 
 class TestBaselineRouter(Base):

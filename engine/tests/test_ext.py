@@ -165,6 +165,14 @@ class SearchReadTests(Base):
         t1 = self.text(self.call("memory_search", {"query": "کتاب", "limit": -5}))
         self.assertIn("results=\"1\"", t1)
 
+    def test_private_results_do_not_hide_readable_matches(self):
+        for i in range(120):
+            self.w(f"10-Facts/private-{i:03}.md", "---\ntitle: zebrafinch\nstatus: active\nsensitivity: private\n---\n\nzebrafinch\n")
+        self.w("10-Facts/zz-visible.md", "---\ntitle: zebrafinch\nstatus: active\nsensitivity: public-ok\n---\n\nzebrafinch visible result\n")
+        t = self.text(self.call("memory_search", {"query": "zebrafinch", "limit": 10}))
+        self.assertIn("10-Facts/zz-visible.md", t)
+        self.assertNotIn("10-Facts/private-", t)
+
     def test_search_never_modifies_vault(self):
         before = snapshot(self.vault, skip=("30-Pending", ".ai-memory/logs"))
         self.call("memory_search", {"query": "zebrafinch"})

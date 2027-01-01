@@ -32,10 +32,10 @@ plain files. Nothing talks to a network.
 | **Vault** | Plain Markdown you own. Created by the installer; Obsidian-compatible, Obsidian not required. |
 | **Capture** (`capture_session.py`, `auto_capture.py`, `claude_hook.py`) | Saves your messages and checkpoints of Claude Code and Chat On Steroids chats as Markdown, redacted. |
 | **Chat registry** (`chats.py`, `chat_sources.py`, `chat_topics.py`) | Reads the agents' own logs read-only, gives each chat a tag and each topic a sub-tag, decides whether a chat is active, cut off, idle or closed, and writes `60-Chats/<tag>.md`. |
-| **Index** (`infinite_context.py`) | A SQLite full-text index of the Vault, used by `search` and `resume`. |
+| **Index** (`infinite_context.py`) | A rebuildable SQLite full-text index of the Vault, used by `search` and `resume`. Search ranks all matching notes and retains a bounded set of top results in memory. |
 | **Pending → facts** (`pending.py`) | Every proposal waits in `30-Pending`. `approve` moves it to `10-Facts`; `reject` moves it to `30-Pending/rejected`. Nothing is deleted. |
 | **Hamzaban** (`hamzaban/`) | Builds one neutral *pack* from the Vault and renders it in each agent's dialect; parses the closing block. Format: [`engine/hamzaban/SPEC.md`](../engine/hamzaban/SPEC.md). |
-| **MCP server** (`infinity_mcp.py`) | Read-only tools for agents: `memory_search`, `memory_read`, `memory_context`, `memory_chats`, `memory_handoff`, and `memory_propose` (which only stages a proposal). |
+| **MCP server** (`infinity_mcp.py`) | Read-only tools for agents: `memory_search`, `memory_read`, `memory_context`, `memory_chats`, `memory_handoff`, and `memory_propose` (which only stages a proposal). Search excludes private, inactive and unreadable notes before selecting its results. |
 | **Native memory import** (`native_memory.py`) | Turns the notes Claude Code keeps for itself and Codex's extracted memories into proposals. |
 | **Skill sync** (`autosync.py`, `suite.py`) | Keeps skills in step between agents' skill folders and `skills-src`. Never deletes; a skill that differs in two places becomes a note, not an overwrite. |
 | **Control room** (`control_room.py`) | Generates `00-Dashboard/control-room.html`: chats and tags, skills matrix, memory path, and for every chat a *where is it?* panel. |

@@ -58,6 +58,16 @@ def _label_for(rel: str) -> str:
     return "approved" if rel.startswith("10-Facts/") else "unverified"
 
 
+def _searchable_row(row) -> bool:
+    rel = row["path"]
+    if not rel.startswith(tuple(d + "/" for d in handoff.ALLOWED_DIRS)):
+        return False
+    meta, _ = handoff.parse_note(row["content"])
+    if handoff.is_dead(meta) or meta.get("sensitivity", "").lower() == "private":
+        return False
+    return not rel.startswith("10-Facts/") or meta.get("status", "").lower() == "active"
+
+
 def tool_search(args: dict) -> str:
     query = args.get("query")
     if not isinstance(query, str) or not query.strip():
@@ -71,18 +81,13 @@ def tool_search(args: dict) -> str:
     import infinite_context as ic
     tmp = Path(tempfile.mkdtemp(prefix="infinity-mcp-"))
     try:
-        rows = _search_copy(ic, tmp, query)
+        rows = _search_copy(ic, tmp, query, limit)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     lines = []
     for row in rows:
         rel = row["path"]
-        if not rel.startswith(tuple(d + "/" for d in handoff.ALLOWED_DIRS)):
-            continue
-        meta, _ = handoff.parse_note(row["content"])
-        if handoff.is_dead(meta) or meta.get("sensitivity", "").lower() == "private":
-            continue
-        if rel.startswith("10-Facts/") and meta.get("status", "").lower() != "active":
+        if not _searchable_row(row):
             continue
         title = handoff.one_line(row["title"], 120)
         snippet = handoff.one_line(ic.excerpt(handoff.parse_note(row["content"])[1], query, 240), 240)
@@ -94,7 +99,7 @@ def tool_search(args: dict) -> str:
     return wrap("memory_search", "\n".join(lines), query=query[:80], results=len(lines))
 
 
-def _search_copy(ic, tmp: Path, query: str):
+def _search_copy(ic, tmp: Path, query: str, limit: int):
     dst = tmp / "index.sqlite3"
     src = ENGINE / "context-index.sqlite3"
     for attempt in (0, 1):
@@ -115,7 +120,7 @@ def _search_copy(ic, tmp: Path, query: str):
             except sqlite3.OperationalError:
                 pass
             ic.sync(VAULT, conn)  # refreshes only the /tmp copy
-            return [dict(r) for r in ic.ranked(conn, query, 100)]
+            return [dict(r) for r in ic.ranked(conn, query, limit, accept=_searchable_row)]
         except sqlite3.DatabaseError:
             if attempt == 1:
                 raise ToolError("index unavailable")

@@ -13,6 +13,7 @@ import sqlite3
 import sys
 import unicodedata
 from pathlib import Path
+from typing import Callable
 
 DEFAULT_VAULT = Path(__file__).resolve().parent.parent
 EXCLUDE = {".ai-memory", ".obsidian", ".git", "node_modules", "30-Pending", "00-Dashboard", "50-Handoff"}
@@ -126,25 +127,43 @@ def score(row, keywords: list[str], query: str) -> float:
     return rank
 
 
-def ranked(conn: sqlite3.Connection, query: str, limit: int) -> list[sqlite3.Row]:
+def ranked(conn: sqlite3.Connection, query: str, limit: int,
+           accept: Callable[[sqlite3.Row], bool] | None = None) -> list[sqlite3.Row]:
     conn.row_factory = sqlite3.Row
     keywords = terms(query)
-    if not keywords:
+    if not keywords or limit <= 0:
         return []
     has_fts = bool(conn.execute("SELECT name FROM sqlite_master WHERE name='docs_fts'").fetchone())
-    rows = []
+    best = []
+
+    def collect(cursor) -> bool:
+        matched = False
+        for row in cursor:
+            matched = True
+            if accept is not None and not accept(row):
+                continue
+            weight = score(row, keywords, query)
+            if weight <= 0:
+                continue
+            best.append((-weight, row["path"], row))
+            if len(best) >= 2 * limit:
+                best.sort(key=lambda item: (item[0], item[1]))
+                del best[limit:]
+        return matched
+
+    matched = False
     if has_fts:
         expression = " OR ".join('"' + t.replace('"', '""') + '"' for t in keywords)
         try:
-            rows = list(conn.execute(
+            matched = collect(conn.execute(
                 "SELECT d.* FROM docs d JOIN docs_fts f ON d.rowid=f.rowid "
-                "WHERE docs_fts MATCH ? LIMIT 250", (expression,)))
+                "WHERE docs_fts MATCH ?", (expression,)))
         except sqlite3.OperationalError:
-            rows = []
-    if not rows:
-        rows = list(conn.execute("SELECT * FROM docs"))
-    rows.sort(key=lambda row: (-score(row, keywords, query), row["path"]))
-    return [row for row in rows if score(row, keywords, query) > 0][:limit]
+            best.clear()
+    if not matched:
+        collect(conn.execute("SELECT * FROM docs"))
+    best.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in best[:limit]]
 
 
 def excerpt(body: str, query: str, max_len: int = 220) -> str:

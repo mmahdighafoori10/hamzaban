@@ -13,6 +13,10 @@
 
 ## Unreleased
 
+**Memory search**
+- Rank every SQLite full-text match while keeping a bounded set of top results in memory. A relevant note is no longer lost because it was indexed after the first 250 matches.
+- Apply the MCP tool's readable-note rules before its result limit, so private or inactive notes cannot crowd out readable matches.
+
 **Installing**
 - One-line installs from a terminal (PowerShell with or without git, macOS/Linux) in the README, and `AGENTS.md`: how Codex, Claude Code or another agent installs Hamzaban for a person (dry run first, their answers before any change, `--doctor` at the end), with a prompt to paste.
 
