@@ -1279,6 +1279,13 @@ def run_pass(bootstrap: bool, dry: bool) -> int:
                     log_error("chats: " + "; ".join(stats["errors"][:3]))
             except Exception as exc:  # cosmetic for the sync itself: never fail it because of the chat registry
                 log_error(f"chats: {type(exc).__name__}: {str(exc)[:200]}")
+            try:
+                import task_graph
+                task_graph.refresh(engine().parent)
+            except ImportError:
+                pass
+            except Exception as exc:
+                log_error(f"task map: {type(exc).__name__}")
             try:  # what the agents keep in their own memory -> proposals in the shared notebook (native_memory.py)
                 import native_memory
                 nm = native_memory.scan()

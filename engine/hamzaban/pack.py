@@ -39,6 +39,7 @@ _PENDING_HEAD = re.compile(r"30-Pending|در انتظار تأیید", re.IGNORE
 EXPORT_MARK = "hamzaban-export:v1"  # written at the top of files `export` puts into a project folder
 
 TOOLS = [
+    {"name": "memory_tasks", "description": "Find linked work across agents. Pass its TK- tag to memory_handoff as topic."},
     {"name": "memory_handoff", "description": "Get this pack in your own dialect. Arguments: target, optional topic."},
     {"name": "memory_context", "description": "Latest checkpoint, active facts and open tasks for a topic."},
     {"name": "memory_search", "description": "Full-text search of the vault (Persian-aware)."},
@@ -292,7 +293,7 @@ def _checkpoint_dict(vault: Path, path: Path) -> tuple[dict, str] | None:
     if text is None:
         return None
     meta, body = handoff.parse_note(text)
-    if handoff.is_dead(meta):
+    if handoff.is_dead(meta) or meta.get("sensitivity", "").lower() == "private":
         return None
     body = strip_pending(body)
     rel = path.relative_to(vault).as_posix()
@@ -427,6 +428,11 @@ def _gather(vault: Path, topic: str, cache: dict | None) -> dict:
 def build(vault, topic: str | None = None, session: str | None = None, generated: str | None = None,
           recent_n: int | None = None, cache: dict | None = None) -> dict:
     vault = Path(vault)
+    if topic and topic.strip().upper().startswith("TK-"):
+        if session:
+            raise ValueError("a task tag cannot be combined with a session")
+        import task_graph
+        return task_graph.as_pack(task_graph.get(vault, topic), generated)
     if session is not None and not SID.fullmatch(session or ""):
         raise ValueError("session id must be 6-90 letters, digits, '-' or '_'")
     n_recent = LIMITS["recent"] if recent_n is None else max(0, min(int(recent_n), 20))

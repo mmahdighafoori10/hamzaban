@@ -1502,6 +1502,8 @@ def mcp_config_text(agent: str) -> str:
     script = f"{VAULT_PH}\\.ai-memory\\infinity_mcp.py"
     script_json = script.replace("\\", "\\\\")
     blocks = {
+        "antigravity": (f'# Antigravity CLI\nagy mcp add {MCP_NAME} -- "{PY_PH}" "{VAULT_PH}/.ai-memory/infinity_mcp.py"\n'
+                        "# verify: agy mcp list"),
         "claude-code": (f"# Claude Code (run once in a terminal; fill the placeholders, e.g. {PY_PH} = C:\\\\Python312\\\\python.exe)\n"
                         f'claude mcp add --transport stdio --scope user {MCP_NAME} -- "{PY_PH}" "{script}"\n'
                         f"# verify: claude mcp list"),
@@ -1514,7 +1516,7 @@ def mcp_config_text(agent: str) -> str:
                    f'{{\n  "mcpServers": {{\n    "{MCP_NAME}": {{\n      "command": "{PY_PH}",\n      "args": ["{script_json}"]\n    }}\n  }}\n}}'),
     }
     keys = [agent] if agent else list(blocks)
-    note = (f"# Placeholders to fill: {PY_PH} = full path of the Windows python.exe, {VAULT_PH} = Obsidian Vault folder.\n"
+    note = (f"# Placeholders to fill: {PY_PH} = full path of Python, {VAULT_PH} = Obsidian Vault folder.\n"
             "# Nothing is written by this command and no secrets are needed. Optional env: INFINITE_CTX_VAULT.")
     return note + "\n\n" + "\n\n".join(blocks[k] for k in keys)
 
@@ -1550,7 +1552,7 @@ def build_parser() -> argparse.ArgumentParser:
     ho.add_argument("--out", help="plain file name, written under .ai-memory/handoff/ only")
     ho.add_argument("--list-topics", action="store_true")
     mc = sub.add_parser("mcp-config", help="print (never write) the config to register infinity_mcp.py")
-    mc.add_argument("--agent", choices=["claude-code", "codex", "claude-desktop", "cursor"])
+    mc.add_argument("--agent", choices=["claude-code", "codex", "claude-desktop", "cursor", "antigravity"])
     return ap
 
 

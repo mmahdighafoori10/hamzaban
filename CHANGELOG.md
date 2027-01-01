@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — Task handoffs across agents
+
+- Follow a task across chat topics and imported closing reports with a stable TK- tag. Switch tasks inside a chat with an explicit continuation command. Existing v8 registries retain historical chats.
+- Search registered messages, including middle turns, through `memory_tasks` or `hamzaban/cli.py tasks`. Inspect older reports with `offset`. Keep the previous reply when the most recent request is unanswered.
+- Show the handoff path and copy a task command or portable pack in the Persian **کارها** tab. Add Grok and Antigravity pack targets and an Antigravity MCP configuration example.
+- Refresh a local task map during sync. Use an existing Graphify installation for connected components when available, with an offline standard-library fallback.
+
 ## 1.1.2 — Memory search quality
 
 - Rank every SQLite full-text match while keeping a bounded set of top results in memory. A relevant note is no longer lost because it was indexed after the first 250 matches.

@@ -40,7 +40,10 @@ class SyncRaceTests(unittest.TestCase):
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
         procs = [subprocess.Popen([sys.executable, "-c", WORKER, str(SRC), str(self.vault), str(start)],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) for _ in range(6)]
-        results = [(p.wait(timeout=90), p.stdout.read().decode(), p.stderr.read().decode()) for p in procs]
+        results = []
+        for p in procs:
+            out, err = p.communicate(timeout=90)
+            results.append((p.returncode, out.decode(), err.decode()))
         for code, out, err in results:
             self.assertEqual(code, 0, err[-600:])
         changed = sorted(int(out.strip().strip("()").split(",")[0]) for _, out, _ in results)

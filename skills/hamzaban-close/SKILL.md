@@ -28,6 +28,8 @@ tasks:
 ```
 
    Replace every `<...>` with real content. Drop a list's bullets if there is nothing honest to put in it.
+   If the user selected a Hamzaban task, add `task: ` and its exact TK- tag on one line after `v: 1`.
+   Omit this field when no task is active. Do not infer an ID from a similar title.
 3. Rules for the content:
    - `facts`: only what the USER said or confirmed in this chat. Your own conclusions go in `summary`, not in `facts`.
    - Never include passwords, API keys, tokens, wallet or seed phrases, or the content of secret files (such as `.env` files).

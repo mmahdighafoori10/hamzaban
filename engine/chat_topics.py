@@ -19,6 +19,34 @@ import re
 
 from infinite_context import normalized, terms as _terms
 
+_CONTINUE = re.compile(
+    r"^(?:ادامه بده از|ادامه از|continue from|resume|resume from)\s+"
+    r"(TK-[0-9a-f]{10}|(?:CC|CX|CS|CA|GP|GM|XX)-[0-9a-hjkmnp-tv-z]{5,11}[/.]T[1-9][0-9]{0,2})"
+    r"(?=$|\s|[،,.!?؟](?:\s|$))", re.I)
+_PACK = re.compile(r"^(?:# )?(?:Hamzaban handoff|بستهٔ انتقال همزبان): (TK-[0-9a-f]{10})\s*$", re.I)
+_XML_PACK = re.compile(r'<hamzaban version="1" pack="[0-9a-f]{16}" target="[^"]+" topic="(TK-[0-9A-F]{10})" '
+                       r'generated="[^"]+" agent="[^"]+">')
+_DIRECTIVE = re.compile(r"^(?:ادامه بده از|ادامه از|continue from|resume|resume from)\s+[a-z]{2}-", re.I)
+
+
+def new_scope(text: str) -> bool:
+    return bool(_DIRECTIVE.match(text.strip()) or hashtag_of(text))
+
+
+def continuation(text: str) -> str:
+    """Recognize a single task or specific chat topic. A whole-chat reference has no fixed scope."""
+    text = text.strip()
+    if not text:
+        return ""
+    first = text.partition("\n")[0].rstrip()
+    heading = _PACK.fullmatch(first) or _XML_PACK.fullmatch(first)
+    if heading:
+        return heading[1].upper()
+    m = _CONTINUE.match(text)
+    if m and len(re.findall(r"(?<!\w)[a-z]{2}-[0-9a-z]{5,11}(?!\w)", text, re.I)) == 1:
+        return m[1].upper().replace(".T", "/T")
+    return ""
+
 SHORT_TERMS = 4          # fewer distinct informative words than this = a reply, not a new subject
 SHORT_CHARS = 55
 NEW_TOPIC_MIN_CHARS = 90  # a shorter message opens a topic only if it brings (almost) entirely new vocabulary ...
@@ -154,13 +182,20 @@ class TopicState:
         label = hashtag_of(text)
         chosen: dict | None = None
         cur = self.topic(self.cur) if self.cur else None
-        if label:
-            chosen = next((t for t in self.topics if normalized(t["title"]) == normalized(label)), None) \
+        link = continuation(text)
+        if link:
+            chosen = next((t for t in self.topics if t.get("link") == link), None) or self._open(link, "handoff", [])
+            chosen["link"] = link
+        elif cur and cur.get("link") and _DIRECTIVE.match(text.strip()):
+            chosen = self._open(title_of(text), "auto", [])  # ambiguous handoff must not contaminate the active task
+        elif label:
+            chosen = next((t for t in self.topics if not t.get("link") and normalized(t["title"]) == normalized(label)), None) \
                 or self._open(label, "declared", [])
+        elif cur and cur.get("link"):
+            chosen = cur  # keep the explicit scope until another task or a named topic
         elif cur is not None and (len(words) < SHORT_TERMS or len(text.strip()) < SHORT_CHARS):
             chosen = cur
-        elif self.topics:
-            recent = self.topics[-RECENT_TOPICS:]
+        elif recent := [t for t in self.topics[-RECENT_TOPICS:] if not t.get("link")]:
             best = max(recent, key=lambda t: (self._coverage(words, t), t["last"]))
             if words and self._coverage(words, best) >= COVER_THRESHOLD:
                 chosen = best

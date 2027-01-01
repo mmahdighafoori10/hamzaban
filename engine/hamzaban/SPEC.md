@@ -108,6 +108,16 @@ which the next pack shows as the latest state. Decisions are *not* copied into t
 pending candidates are cut from every checkpoint before it enters a pack, so rejecting an item in `30-Pending/`
 removes it everywhere. Closing blocks quoted in the "last turns" are replaced by a short note.
 
+### Task scope
+
+An optional `task` field holds a TK- tag with ten hexadecimal digits. A scoped closing report includes the tag
+in its digest and its front matter. Untagged blocks retain their earlier digest. Empty, repeated and malformed
+task fields invalidate a block. The receiving agent carries the exact ID from the handoff into its closing report.
+
+When `topic.how` is `task` the name is the task ID. The pack quotes the scoped history with source references,
+omitting global preferences, unrelated projects, standing rules and recent chats. The task protocol works with
+the standard adapters including `grok`, `antigravity` and `generic`. See [task history](../../docs/tasks.md).
+
 ## 4b. Memories the agents keep for themselves
 
 Each agent also keeps its own notes in its own shape. `native_memory.py` (run by autosync every minute) reads them and

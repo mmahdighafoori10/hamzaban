@@ -32,6 +32,11 @@ changed, and the notes you approve. Treat the Vault like your chat history: anyo
 
 ## Network
 
+The task map in `.ai-memory/task-graph.json` stores identifiers, relationships, component sizes and backend metadata.
+The control room HTML contains task excerpts and portable packs. Keep it private and rebuild it after changing note visibility.
+If a local Graphify environment is available, only integer positions and fixed relationship names are passed to its process.
+Set `HAMZABAN_GRAPHIFY_PYTHON=off` for the built-in graph implementation. [More on task history](tasks.md)
+
 None. No module in the engine imports a networking library; the installer only opens a local file (the control room, in your browser or in its own window); the control room page loads no remote
 script, style, font or image and sends nothing. The MCP server speaks over stdio to the agent that starts it. The one thing that can reach the internet is a button you press: *open the application* for a web-only chat
 (claude.ai, ChatGPT, Gemini) that has no app on your computer opens that website in your default browser. Hamzaban sends nothing to it.

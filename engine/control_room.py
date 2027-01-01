@@ -364,7 +364,82 @@ def render(ctx: dict) -> str:
     return PAGE.format(
         css=CSS, app_css=CSS_APP, js=JS, mark=MARK, favicon=FAVICON, banner=banner, glyph=GLYPH[banner], head=esc(head), stamp=esc(fa(stamp)),
         chat_badge=(f'<span class="n" title="چت نیمه‌کاره">{fa(cut)}</span>' if cut else ""),
-        chats=chats_html(snap), skills=skills_html(_skills_matrix()), flow=flow)
+        chats=chats_html(snap), tasks=tasks_html(), skills=skills_html(_skills_matrix()), flow=flow)
+
+
+def _task_text(value: str) -> str:
+    # Keep Persian half-spaces, but prevent direction overrides in labels and copied text.
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff]", "", value)
+
+
+def _handoff(step: dict) -> str:
+    agent, ref = esc(step["agent"]), esc(step["ref"])
+    request = esc(step.get("request", ""))
+    pending = step.get("waiting")
+    label = "درخواست بی‌پاسخ" if pending else "درخواست"
+    summary = step["summary"]
+    if pending and summary == step.get("request"):
+        summary = ""
+    reply = ("پاسخ قبلی · " if pending else "") + esc(summary) if summary else ""
+    next_steps = "".join(f'<li><bdi>{esc(item)}</bdi></li>' for item in step["tasks"])
+    return (f'<div class="top"><bdi><strong>{agent}</strong></bdi>'
+            f'<button class="tag sub" data-copy="{ref}" title="کپی تگ منبع">{ref}</button>'
+            f'<bdi dir="ltr" class="meta">{fa(_local(step["updated"]))}</bdi></div>'
+            + (f'<p class="last"><b>{label}</b> · <bdi>{request}</bdi></p>' if request and request != summary else "")
+            + (f'<p class="last"><bdi>{reply}</bdi></p>' if reply else "")
+            + (f'<b>گام بعدی</b><ul>{next_steps}</ul>' if next_steps else ""))
+
+
+def _task_card(task: dict) -> str:
+    tag = esc(task["id"])
+    steps = task["steps"]
+    search = [task["id"], task["title"]]
+    for step in steps:
+        search.extend([step["agent"], step["ref"], step["summary"], step.get("request", ""), *step["tasks"]])
+    history = ""
+    if len(steps) > 1:
+        earlier = "".join(f"<li>{_handoff(step)}</li>" for step in steps[1:])
+        history = (f'<details class="topics"><summary>گزارش‌های قبلی ({fa(len(steps)-1)})</summary>'
+                   f'<ol>{earlier}</ol></details>')
+    agents = [esc(step["agent"]) for step in reversed(steps)]
+    route = ""
+    if len(agents) > 1:
+        path = " → ".join(agents)
+        route = f'<div class="meta"><bdi dir="ltr">{path}</bdi></div>'
+    if task["count"] > len(steps):
+        history += (f'<p class="meta">برای گزارش‌های قدیمی‌تر از '
+                    f'<bdi dir="ltr">memory_tasks(tag="{tag}", offset={len(steps)})</bdi> استفاده کن.</p>')
+    return _task_text(
+        f'<article class="chat task" data-hay="{esc(_hay(*search))}">'
+        f'<div class="top"><button class="tag" data-copy="{tag}" title="کپی شناسهٔ کار">{tag}</button>'
+        f'<h3><bdi>{esc(task["title"])}</bdi></h3><span class="meta">{fa(task["count"])} گزارش</span></div>'
+        f'{route}<div class="trail">{_handoff(steps[0])}{history}</div>'
+        f'<div class="btns"><button class="btn" data-copy="ادامه بده از {tag}">کپی دستور ادامه</button>'
+        f'<button class="btn" data-copy="{esc(task["copy"])}">کپی بسته برای چت بدون MCP</button></div></article>')
+
+
+def tasks_html() -> str:
+    heading = "<section><h2>کارها</h2>"
+    try:
+        import task_graph
+        snap = task_graph.dashboard(suite.ENGINE.parent)
+        tasks = snap["tasks"]
+        if not tasks:
+            return heading + '<p class="empty">هنوز کاری ثبت نشده است. یک چت محلی را ثبت کن یا گزارش <code>hamzaban-close</code> را وارد همزبان کن.</p></section>'
+        cards = "".join(_task_card(task) for task in tasks)
+        backend = "Graphify" if snap["backend"] == "graphify" else "داخلی"
+        total = fa(snap["total"])
+        hint = ('<p class="meta">جست‌وجوی این صفحه در ۸۰ کار اخیر و ۱۰ گزارش آخر هر کار است. '
+                'برای جست‌وجوی کامل از <bdi>memory_tasks</bdi> استفاده کن.</p>'
+                if snap["total"] > len(tasks) or any(t["count"] > len(t["steps"]) for t in tasks) else "")
+    except Exception:  # a missing or unreadable graph must not disable the other tabs
+        return heading + '<p class="empty">خواندن فهرست کارها ممکن نشد. اتاق کنترل را دوباره بساز.</p></section>'
+    return (heading + '<p class="lead">برای ادامه در چت متصل به همزبان، دستور ادامه را کپی کن. '
+            'در چت‌های دیگر، بسته را مرور کن و در پیام بگذار. گزارش‌ها محلی و تأییدنشده‌اند.</p>'
+            '<div class="tools"><input id="task-q" type="search" aria-label="جست‌وجوی کارها" placeholder="شناسه، عنوان، عامل، تگ یا متن گزارش">'
+            f'<span role="status"><b id="task-count">{fa(len(tasks))}</b> از {total} کار · گراف <bdi>{backend}</bdi></span></div>'
+            '<p class="empty" id="task-none" hidden>کاری پیدا نشد. شناسه یا تگ دیگری را جست‌وجو کن.</p>'
+            + hint + cards + "</section>")
 
 
 # ---------------------------------------------------------------------------------------------------- chats and skills tabs
@@ -842,6 +917,13 @@ CSS_APP = """
 .nowcol .btns{margin:2px 0 0}
 .nowcol .meta{margin:6px 0 0;font-size:13px;color:var(--mute)}
 .chat .last{margin:6px 0;font-size:14px}
+.task{overflow-wrap:anywhere}
+.trail{margin:10px 6px 12px 0;padding-inline-start:16px;border-inline-start:2px solid var(--line);font-size:13px}
+.trail .top{position:relative}
+.trail .top:before{content:"";position:absolute;inset-inline-start:-24px;top:50%;transform:translateY(-50%);width:10px;height:10px;background:var(--panel);border:2px solid var(--mute);border-radius:50%}
+.trail>.top:before{background:var(--accent);border-color:var(--accent)}
+.trail ul{padding-inline-start:20px;margin:0}
+.trail ul li{display:list-item;border:0;padding:0}
 .btns{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 2px}
 .btn{appearance:none;border:1px solid var(--accent);background:none;color:var(--accent);font:inherit;font-size:13px;padding:3px 12px;border-radius:9px;cursor:pointer;text-decoration:none;display:inline-block}
 .btn:hover{background:var(--accent);color:var(--panel)}
@@ -931,7 +1013,7 @@ JS = r"""
   function applyChats() {
     if (!q) { return; }
     var needle = norm(q.value), n = 0;
-    $$('.chat').forEach(function (c) {
+    $$('#p-chats .chat').forEach(function (c) {
       var isOld = c.getAttribute('data-old') === '1' && c.getAttribute('data-state') !== 'interrupted';
       var ok = (state === 'all' || c.getAttribute('data-state') === state) &&
                (agent === 'all' || c.getAttribute('data-agent') === agent) &&
@@ -962,6 +1044,23 @@ JS = r"""
     $$('[data-showstate]').forEach(function (a) {
       a.addEventListener('click', function (e) { e.preventDefault(); state = a.getAttribute('data-showstate'); applyChats(); q.scrollIntoView({ block: 'start' }); });
     });
+  }
+
+  var taskQ = $('#task-q');
+  function applyTasks() {
+    var needle = norm(taskQ.value), n = 0;
+    $$('.task').forEach(function (card) {
+      card.hidden = card.getAttribute('data-hay').indexOf(needle) === -1;
+      if (!card.hidden) { n++; }
+    });
+    $('#task-count').textContent = fa(n);
+    $('#task-none').hidden = n !== 0;
+    store.set('cr-task-q', taskQ.value);
+  }
+  if (taskQ) {
+    taskQ.value = store.get('cr-task-q') || '';
+    taskQ.addEventListener('input', applyTasks);
+    applyTasks();
   }
 
   /* ---- skills: search + only-mismatches */
@@ -1060,11 +1159,13 @@ PAGE = """<!doctype html>
 </header>
 <nav class="tabs" role="tablist" aria-label="بخش‌های اتاق کنترل">
   <button role="tab" data-tab="chats" aria-selected="true">چت‌ها و تگ‌ها{chat_badge}</button>
+  <button role="tab" data-tab="tasks" aria-selected="false">کارها</button>
   <button role="tab" data-tab="skills" aria-selected="false">مهارت‌ها</button>
   <button role="tab" data-tab="flow" aria-selected="false">مسیر حافظه</button>
 </nav>
 <main>
 <div id="p-chats" role="tabpanel">{chats}</div>
+<div id="p-tasks" role="tabpanel">{tasks}</div>
 <div id="p-skills" role="tabpanel">{skills}</div>
 <div id="p-flow" role="tabpanel">{flow}</div>
 </main>

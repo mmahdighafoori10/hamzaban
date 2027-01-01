@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import chat_sources
-from chat_topics import TopicState
+from chat_topics import TopicState, continuation
 
 VAULT = Path(os.environ.get("INFINITE_CTX_VAULT") or Path(__file__).resolve().parent.parent)
 
@@ -40,7 +40,7 @@ REASON_FA = {"limit": "سقف مصرف (توکن) تمام شد", "unanswered": 
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"          # Crockford base32: no I, L, O, U (easy to read and to type)
 CODES = set(AGENT_CODE.values()) | {"XX"}
 REF_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2})-([0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{5,11})(?:[/.][Tt](\d{1,3}))?(?![A-Za-z0-9])")
-LOGIC_VERSION = 8      # bump when the way chats are read or classified changes: the registry is rebuilt once
+LOGIC_VERSION = 9      # bump when chat reading or classification changes
 ACTIVE_SECONDS = 15 * 60   # written to within this long = the person is (probably) still in it
 LIVE_SECONDS = 3 * 60      # written to within this long = the agent is working in it right now
 ERROR_GRACE = 2 * 60       # an error that is not a usage limit may still be retried by the agent: wait this long before calling it a cut
@@ -154,13 +154,39 @@ class Registry:
         con.execute("PRAGMA busy_timeout=10000")
         if create:
             con.executescript(SCHEMA)
-            if con.execute("PRAGMA user_version").fetchone()[0] != LOGIC_VERSION:
+            version = con.execute("PRAGMA user_version").fetchone()[0]
+            if version == 8:
+                # Retain even chats whose logs have since expired. Replay only chats with explicit handoffs.
+                with con:
+                    self._migrate_handoffs(con)
+                    con.execute(f"PRAGMA user_version={LOGIC_VERSION}")
+            elif version != LOGIC_VERSION:
                 # everything here is derived from the agents' own logs: when the rules for reading them change, start over
                 con.execute("DELETE FROM msgs")
                 con.execute("DELETE FROM chats")
                 con.execute(f"PRAGMA user_version={LOGIC_VERSION}")
                 con.commit()
         return con
+
+    def _migrate_handoffs(self, con):
+        candidates = con.execute("""SELECT chat,text FROM msgs WHERE role='user'
+            AND (text LIKE '%TK-%' OR text LIKE '%/T%' OR text LIKE '%.T%')""")
+        for tag in {row["chat"] for row in candidates if continuation(row["text"])}:
+            state, prev = TopicState(), None
+            rows = con.execute("SELECT * FROM msgs WHERE chat=? ORDER BY seq", (tag,)).fetchall()
+            for row in rows:
+                ts = _parse_ts(row["ts"])
+                if row["role"] == "user":
+                    n = state.add(row["text"], gap=(ts - prev).total_seconds() if ts and prev else None)
+                    topic = state.topic(n)
+                    topic["turns"] = topic.get("turns", 0) + 1
+                    topic["first_ts"] = topic.get("first_ts") or row["ts"]
+                    topic["last_ts"] = row["ts"]
+                else:
+                    state.note_assistant(row["text"])
+                prev = ts
+                con.execute("UPDATE msgs SET topic=? WHERE chat=? AND seq=?", (state.cur, tag, row["seq"]))
+            con.execute("UPDATE chats SET topics=? WHERE tag=?", (json.dumps(state.to_json(), ensure_ascii=False), tag))
 
     def _alloc_tag(self, con: sqlite3.Connection, agent: str, source_id: str) -> str:
         for n in range(5, 12):
@@ -415,6 +441,18 @@ class Registry:
                         "current": t["n"] == st.get("cur"), "from_n": min(nums) if nums else 0, "to_n": max(nums) if nums else 0})
         return out
 
+    def _visible(self, row) -> bool:
+        if row["entry"] != "hamzaban-close":
+            return True
+        path = Path(row["path"])
+        if not chat_sources.visible_report(self.vault, path):
+            return False
+        try:
+            st = path.stat()
+            return st.st_size == row["size"] and abs(st.st_mtime - row["mtime"]) < 1e-6
+        except OSError:
+            return False
+
     def get(self, ref: str, con: sqlite3.Connection | None = None) -> dict | None:
         parsed = parse_ref(ref)
         if not parsed:
@@ -423,7 +461,7 @@ class Registry:
         con = con or self.connect(create=False)
         try:
             row = con.execute("SELECT * FROM chats WHERE tag=?", (parsed[0],)).fetchone()
-            if row is None:
+            if row is None or not self._visible(row):
                 return None
             chat = dict(row)
             chat["topic_list"] = self._topic_rows(con, chat)
@@ -442,7 +480,8 @@ class Registry:
             rows = [dict(r) for r in con.execute("SELECT * FROM chats ORDER BY last_ts DESC, mtime DESC").fetchall()]
         finally:
             con.close()
-        return [r for r in rows if (include_subagents or r["kind"] != "subagent") and (not states or r["state"] in states)][:limit]
+        return [r for r in rows if (include_subagents or r["kind"] != "subagent")
+                and (not states or r["state"] in states) and self._visible(r)][:limit]
 
     def snapshot(self, now: datetime | None = None, full: int = 40) -> dict:
         """Everything the interface needs, as plain data."""
@@ -454,6 +493,7 @@ class Registry:
             return out
         try:
             rows = [dict(r) for r in con.execute("SELECT * FROM chats ORDER BY last_ts DESC, mtime DESC").fetchall()]
+            rows = [r for r in rows if self._visible(r)]
             counts: dict = {}
             for r in rows:
                 if r["kind"] != "subagent":
@@ -505,7 +545,7 @@ class Registry:
         con = self.connect(create=False)
         try:
             row = con.execute("SELECT * FROM chats WHERE tag=?", (parsed[0],)).fetchone()
-            if row is None:
+            if row is None or not self._visible(row):
                 raise ValueError(f"unknown chat tag {parsed[0]}; run `python chats.py list` to see the known ones")
             return self._resume(con, dict(row), parsed[1], max_chars)
         finally:
@@ -609,6 +649,8 @@ class Registry:
             return 0
         wrote, clock = 0, time.time()
         for row in con.execute("SELECT * FROM chats WHERE kind != 'subagent'").fetchall():
+            if not self._visible(row):
+                continue
             chat = dict(row)
             text = self._note(chat, self._topic_rows(con, chat))
             digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]

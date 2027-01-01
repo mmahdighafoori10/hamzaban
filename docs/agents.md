@@ -10,8 +10,13 @@
 | **Cursor, Copilot** | `python .ai-memory/hamzaban/cli.py export --to cursor --dir <project>` writes `.cursor/rules/hamzaban.mdc`; `--to copilot` writes `.github/copilot-instructions.md` | not tracked | The file names follow each vendor's public convention at the time of writing; vendors change them. |
 | **Any chat API** | `pack --to api-openai` / `api-anthropic` / `api-gemini`: one system text plus one user message of quoted reference data | n/a | Works for OpenRouter, Ollama, LM Studio and the like (`api-openai` shape). |
 | **Your own** | one JSON file in `.ai-memory/adapters.d/` (see `engine/hamzaban/SPEC.md`) | n/a | No code needed. |
+| **Grok** | `pack --to grok --topic <TK-tag>` or the portable task pack | manually imported closing report | The adapter also accepts `grok-bot`. |
+| **Antigravity** | `pack --to antigravity --topic <TK-tag>` or a manually configured MCP connection | manually imported closing report | Print the [CLI](https://antigravity.google/docs/mcp/) setup with `python .ai-memory/suite.py mcp-config --agent antigravity`. |
 
 ## Tags
+
+Use a [task tag](tasks.md) to carry one piece of work between agents. Include `task: TK-0123456789`
+with the actual task ID after `v: 1` in a closing block. Leave the field out for independent work.
 
 `CC` Claude Code · `CX` Codex · `CS` Chat On Steroids · `CA` Claude app/web · `GP` ChatGPT · `GM` Gemini · `XX` other.
 Five characters follow (`CC-7K3QF`); a sub-tag adds `/T3` for the third topic. A tag is derived from the agent's own session id, so it never changes and it

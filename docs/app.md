@@ -6,6 +6,12 @@ application allows.
 
 On macOS, Hamzaban comes as an application inside a DMG. Starting with version 1.1.1, the same DMG supports both Apple Silicon (arm64) and Intel (x86_64) Macs. It shows the same local control room in a native WebKit window and handles `hamzaban:` links. Linux uses the HTML file in the Vault.
 
+## Tasks
+
+Choose **کارها** to search recent tasks, inspect the sequence of agents and expand earlier reports.
+Use **کپی دستور ادامه** in a connected agent or **کپی بسته برای چت بدون MCP** for a portable handoff.
+See [Moving one task between agents](tasks.md) for search, closing reports and graph settings.
+
 ## Installing the macOS app
 
 1. Install Python 3.10 or newer and download the DMG from [GitHub Releases](https://github.com/mmahdighafoori10/hamzaban/releases).

@@ -451,6 +451,24 @@ class CosLegacy:
 
 
 # ---------------------------------------------------------------------------------------------------- closed chats
+def visible_report(vault: Path, path: Path):
+    """Recheck the source even if a synthetic chat survives in an older registry."""
+    import handoff
+    try:
+        rel = path.relative_to(vault).as_posix()
+        if not rel.startswith("20-Checkpoints/session-hz-"):
+            return None
+        note = handoff.resolve_readable(vault, rel)
+        meta, body = handoff.parse_note(handoff.read_plain(note, 64000) or "")
+    except (handoff.PathRefused, OSError, ValueError):
+        return None
+    if (not meta.get("source", "").startswith("hamzaban-close:") or handoff.is_dead(meta)
+            or meta.get("sensitivity", "").lower() == "private"
+            or meta.get("status", "").lower() not in ("", "unverified", "active")):
+        return None
+    return meta, body
+
+
 class Closed:
     """Chats of agents that cannot be read from disk (claude.ai, ChatGPT, Gemini...) but ended with a hamzaban-close block:
     their checkpoint is in 20-Checkpoints/session-hz-*/."""
@@ -472,16 +490,20 @@ class Closed:
             st = _stat(files[-1])
             if st is None or st.st_mtime < horizon:
                 continue
-            m = re.search(r"(?m)^source:\s*hamzaban-close:([\w.-]+)", files[-1].read_text(encoding="utf-8-sig", errors="replace")[:1500])
+            report = visible_report(self.vault, files[-1])
+            if not report:
+                continue
+            m = re.fullmatch(r"hamzaban-close:([\w.-]{1,40})", report[0]["source"])
             out.append({"source_id": d.name[len("session-"):], "path": str(files[-1]), "size": st.st_size, "mtime": st.st_mtime,
                         "agent": (m.group(1) if m else "other")})
         return out
 
     def read(self, info: dict, cursor: int, scratch: dict):
-        text = Path(info["path"]).read_text(encoding="utf-8-sig", errors="replace")
-        m = re.match(r"---\r?\n(.*?)\r?\n---\r?\n(.*)\Z", text, re.S)
-        fm = dict(ln.split(":", 1) for ln in (m.group(1) if m else "").splitlines() if ":" in ln)
-        body = (m.group(2) if m else text).strip()
+        report = visible_report(self.vault, Path(info["path"]))
+        if not report:
+            raise ValueError("closing report is no longer available")
+        fm, body = report
+        body = body.strip()
         title = re.search(r"(?m)^#\s+(.+)$", body)
         ts = fm.get("updated", "").strip()
         return [{"k": "reset"}, {"k": "meta", "kind": "main", "title": (title.group(1).strip() if title else fm.get("title", "").strip())[:120],

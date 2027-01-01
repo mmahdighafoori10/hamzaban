@@ -3,6 +3,7 @@
 
 JSON-RPC 2.0, newline-delimited, stdlib only, no network. Tools:
   memory_search(query, limit<=10)        read-only (FTS index on a /tmp COPY)
+  memory_tasks(query, tag, limit, offset) read-only cross-agent task history
   memory_read(path)                      read-only (10-Facts, 20-Checkpoints, 40-Conversation-Capture, 00-Context)
   memory_context(topic, max_chars<=6000) read-only (latest checkpoint + active facts)
   memory_propose(text, source)           the ONLY write: stages a redacted note into 30-Pending
@@ -28,7 +29,7 @@ if str(HERE) not in sys.path:
 import handoff  # noqa: E402
 
 DEFAULT_PROTOCOL = "2025-06-18"
-VERSION = "1.1.2"
+VERSION = "1.2.0"
 MAX_LINE = 2_000_000
 MAX_READ_CHARS = 8000
 MAX_PENDING_FILES = 200
@@ -165,6 +166,14 @@ def tool_context(args: dict) -> str:
         raise ToolError("max_chars must be an integer")
     max_chars = max(400, min(max_chars, 6000))
     try:
+        if topic.strip().upper().startswith("TK-"):
+            import task_graph
+            task = task_graph.get(VAULT, topic)
+            room = max_chars - len(wrap("memory_context", "", task=task["id"]))
+            body = task_graph.timeline(task, room)
+            while len(handoff.xml_text(body)) > room:
+                body = body[:room - (len(handoff.xml_text(body)) - len(body))]
+            return wrap("memory_context", body, task=task["id"])
         return handoff.build_pack(VAULT, topic.strip()[:200], "claude-code", max_chars)
     except ValueError as exc:
         raise ToolError(str(exc))
@@ -251,6 +260,32 @@ def tool_chats(args: dict) -> str:
     return wrap("memory_chats", handoff.scrub("\n".join(lines) or "No chats match."), count=str(len(rows)))
 
 
+def tool_tasks(args: dict) -> str:
+    import task_graph
+    query, tag = args.get("query", ""), args.get("tag", "")
+    if not isinstance(query, str) or not isinstance(tag, str):
+        raise ToolError("query and tag must be strings")
+    try:
+        limit = max(1, min(40, int(args.get("limit", 12))))
+        offset = max(0, int(args.get("offset", 0)))
+        if tag:
+            task = task_graph.matching_sources(VAULT, task_graph.get(VAULT, tag), query[:120])
+            body, count = task_graph.page(task, offset, limit)
+            more = {"next_offset": offset + count} if offset + count < task["count"] else {}
+            return wrap("memory_tasks", body, task=task["id"], sources=task["count"], count=count, **more)
+        matches = task_graph.search(VAULT, query[:120], limit + 1, offset)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ToolError("invalid limit, offset or task tag") from exc
+    lines = []
+    for item in matches[:limit]:
+        last = item["steps"][0]
+        lines.append(f"{item['id']} · {item['title']} · {last['agent']} · {last['ref']} · {item['updated'][:16]}")
+        if item.get("match"):
+            lines[-1] += "\n  " + item["match"]
+    more = {"next_offset": offset + limit} if len(matches) > limit else {}
+    return wrap("memory_tasks", "\n".join(lines) or "No matching tasks in the indexed chats and reports.", count=len(lines), **more)
+
+
 def tool_handoff(args: dict) -> str:
     """The same neutral pack in the dialect of the calling agent (Hamzaban). Read-only."""
     target = args.get("target", "generic")
@@ -265,7 +300,7 @@ def tool_handoff(args: dict) -> str:
             max_chars = max(2500, min(int(max_chars), 20000))
         except (TypeError, ValueError):
             raise ToolError("max_chars must be an integer")
-    if topic and _is_chat_ref(topic):  # "continue from CC-7K3QF/T3": the resume text of that chat or topic
+    if topic and not topic.strip().upper().startswith("TK-") and _is_chat_ref(topic):
         try:
             return MARK + "\n" + _chat_registry().resume_text(topic.strip(), min(max_chars or 6000, 8000))
         except ValueError as exc:
@@ -280,11 +315,18 @@ def tool_handoff(args: dict) -> str:
         pack = packmod.build(VAULT, topic.strip()[:200] if topic and topic.strip() else None)
     except (adp.UnknownTarget, ValueError) as exc:
         raise ToolError(str(exc)[:300])
-    res = rnd.render(pack, adapter, max_chars=max_chars)
+    reserve = len(MARK) + 1 if max_chars and pack["topic"].get("how") == "task" else 0
+    res = rnd.render(pack, adapter, max_chars=max_chars, envelope_chars=reserve)
     return MARK + "\n" + res["text"]
 
 
 TOOLS = {
+    "memory_tasks": (tool_tasks, True, "Find tasks across agents by text, source tag or agent. Use tag=TK-... to inspect the timeline. "
+                     "Combine tag and query to find matching sources and message excerpts within one task. "
+                     "For older results use the returned next_offset as offset. Pass the task tag as topic to memory_handoff to continue. Read-only.",
+                     {"query": {"type": "string", "maxLength": 120}, "tag": {"type": "string", "maxLength": 13},
+                      "offset": {"type": "integer", "minimum": 0, "default": 0},
+                      "limit": {"type": "integer", "minimum": 1, "maximum": 40, "default": 12}}, []),
     "memory_search": (tool_search, True, "Full-text search of the user's memory vault (facts, checkpoints, captured conversations, context). "
                       "Persian-aware. Returns source paths and short redacted excerpts. Read-only.",
                       {"query": {"type": "string", "maxLength": 500}, "limit": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5}}, ["query"]),
@@ -294,7 +336,8 @@ TOOLS = {
     "memory_context": (tool_context, True, "Latest checkpoint, active facts and open tasks for a topic/project, with source paths. Read-only.",
                        {"topic": {"type": "string", "maxLength": 200}, "max_chars": {"type": "integer", "minimum": 400, "maximum": 6000, "default": 6000}}, ["topic"]),
     "memory_handoff": (tool_handoff, True, "Hamzaban: the user's standing rules, project state and last turns as ONE neutral pack, written in the dialect "
-                       "of the target agent (claude-code, codex, gemini, chatgpt, cursor, copilot, generic, api-openai, ...). Read-only.",
+                       "of the target agent (claude-code, codex, grok, antigravity, gemini, generic, api-openai, ...). "
+                       "Use topic=TK-... for a task-only transfer. Read-only.",
                        {"target": {"type": "string", "maxLength": 40, "default": "generic"}, "topic": {"type": "string", "maxLength": 200},
                         "max_chars": {"type": "integer", "minimum": 2500, "maximum": 20000}}, []),
     "memory_chats": (tool_chats, True, "The chats on this machine (Claude Code, Codex, Chat On Steroids, closed chats of other agents) with their tags "

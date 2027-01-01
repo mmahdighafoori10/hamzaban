@@ -34,11 +34,12 @@ import pending
 MAX_PENDING_FILES = 200
 MAX_BLOCKS_PER_FILE = 5   # one pasted file can never stage more than this many closing blocks
 LIST_KEYS = ("decisions", "facts", "tasks")
-SCALAR_KEYS = ("v", "agent", "topic", "summary")
+SCALAR_KEYS = ("v", "agent", "topic", "task", "summary")
+TASK_ID = re.compile(r"TK-[0-9A-F]{10}", re.ASCII)
 LIMITS = {"summary": 1500, "item": 400, "items": 20, "topic": 80, "agent": 40}
 
 _FENCE = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,})[ \t]*" + re.escape(CLOSE_MARKER) + r"[ \t]*\r?\n(.*?)\r?\n[ \t]*\1[ \t]*$")
-_KEY = re.compile(r"^[ \t]*(v|agent|topic|summary|decisions|facts|tasks)[ \t]*[:：][ \t]*(.*)$", re.IGNORECASE)
+_KEY = re.compile(r"^[ \t]*(v|agent|topic|task|summary|decisions|facts|tasks)[ \t]*[:：][ \t]*(.*)$", re.IGNORECASE)
 _BULLET = re.compile(r"^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(.*)$")
 _PLACEHOLDER = re.compile(r"^<[^<>]{0,120}>$")
 _SID = re.compile(r"^[A-Za-z0-9_-]{6,90}$")
@@ -61,8 +62,11 @@ PROTOCOL = {
 }
 
 
-def protocol_text(lang: str = "en") -> str:
-    return PROTOCOL.get(lang, PROTOCOL["en"])
+def protocol_text(lang: str = "en", task: str = "") -> str:
+    text = PROTOCOL.get(lang, PROTOCOL["en"])
+    if TASK_ID.fullmatch(task):
+        return text.replace("\nv: 1\n", f"\nv: 1\ntask: {task}\n")
+    return text
 
 
 # ---------------------------------------------------------------- parsing
@@ -76,11 +80,16 @@ def parse_body(body: str) -> dict | None:
     for k in LIST_KEYS:
         data[k] = []
     current: str | None = None
+    task_seen = False
     for raw in body.splitlines():
         m = _KEY.match(raw)
         if m and not _BULLET.match(raw):
             current = m.group(1).lower()
             inline = m.group(2).strip()
+            if current == "task":
+                if task_seen or not inline:
+                    return None
+                task_seen = True
             if current in LIST_KEYS:
                 if inline and not _is_placeholder(inline):
                     data[current].append(inline)
@@ -105,6 +114,11 @@ def parse_body(body: str) -> dict | None:
         "topic": "" if _is_placeholder(data["topic"]) else handoff.one_line(data["topic"], LIMITS["topic"]),
         "summary": "" if _is_placeholder(data["summary"]) else handoff.clip(handoff.scrub(data["summary"]), LIMITS["summary"]),
     }
+    if data["task"]:
+        task = data["task"].upper()
+        if not TASK_ID.fullmatch(task):
+            return None
+        out["task"] = task
     for k in LIST_KEYS:
         items = []
         for it in data[k]:
@@ -142,11 +156,13 @@ def _stamp() -> str:
 
 
 def _iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def block_digest(parsed: dict) -> str:
     key = "\n".join([parsed["agent"], parsed["topic"], parsed["summary"], *parsed["decisions"], "--", *parsed["facts"], "--", *parsed["tasks"]])
+    if parsed.get("task"):
+        key = parsed["task"] + "\n" + key
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
 
 
@@ -166,6 +182,9 @@ def ingest(vault, parsed: dict, session: str = "") -> dict:
         result["skipped"] = "20-Checkpoints is a symlink"
         return result
     agent = parsed["agent"]
+    task = parsed.get("task", "")
+    if task and not TASK_ID.fullmatch(task):
+        raise ValueError("invalid task tag")
     full = pdir.is_dir() and sum(1 for _ in pdir.glob("*.md")) >= MAX_PENDING_FILES
     source = f"hamzaban-close:{agent}"
     if not full:
@@ -191,8 +210,12 @@ def ingest(vault, parsed: dict, session: str = "") -> dict:
                 "", "## Evidence limit",
                 "Written by the agent itself at the end of a chat. Not verified by the user."
                 + (f" {n_dec} decision(s) wait for the user's approval." if n_dec else "")]
-        note = (f"---\ntitle: Closing block from {agent}\nconversation: {conversation}\nupdated: {_iso()}\n"
+        task_meta = f"task: {task}\ntags: [task/{task}]\n" if task else ""
+        note = (f"---\ntitle: Closing block from {agent}\nconversation: {conversation}\nupdated: {_iso()}\n{task_meta}"
                 f"source: {source}\ntype: auto-checkpoint\nstatus: unverified\n---\n\n" + "\n".join(body) + "\n")
+        if folder.is_symlink():
+            result["skipped"] = "checkpoint directory is a symlink"
+            return result
         folder.mkdir(parents=True, exist_ok=True)
         try:  # an atomic claim: the hook and autosync may ingest the same block at the same moment
             with (folder / ".claim").open("x", encoding="utf-8") as handle:

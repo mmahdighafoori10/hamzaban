@@ -30,7 +30,7 @@ a test never touches the real machine. A test must never read your real Vault or
 - **Redact first.** Everything that is stored passes `redact.scrub_all`; the tests plant fake secrets and look for them.
 - **No network.** Do not import `urllib`, `socket`, `http`, `ssl`, `requests`, `ctypes`. (`ctypes` appears in two root modules only, for a Windows call each: `auto_capture.py`, and `app_links.notify`, which shows a message box when a click on a link fails. The `hamzaban/` package may not use it at all.)
 - **A `hamzaban:` link is an action and a tag.** `app_links.py` accepts nothing else. Never add a parameter that carries a path, a command or an address; look the value up in the chat registry instead.
-- **Derived data can be rebuilt.** The chat registry is rebuilt when `LOGIC_VERSION` in `chats.py` changes; bump it whenever the way logs are read or classified changes.
+- **Derived data can be rebuilt.** Bump `LOGIC_VERSION` in `chats.py` when log reading or classification changes. The upgrade from 8 to 9 replays only the chats with explicit handoffs and preserves old entries outside the scan window. Earlier formats use the full rebuild.
 - **The agents' log formats are not documented promises.** A reader must tolerate unknown rows and missing fields, and a change in a format needs a test that fails before the fix.
 - **Persian and UTF-8 everywhere**: ZWNJ, RTL text, Arabic yeh/kaf variants. The control room escapes all chat text and isolates Latin words inside RTL text.
 

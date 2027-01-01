@@ -92,7 +92,8 @@ def recall(data: dict) -> dict | None:
     routed = topic_router.codex_hook(data)
     if routed:
         parts.append(routed["hookSpecificOutput"]["additionalContext"])
-    if event == "SessionStart" and str(data.get("source") or "") in ("compact", "resume"):
+    if (event == "SessionStart" and str(data.get("source") or "") in ("compact", "resume")
+            and not (topic_router.session_topic(str(data.get("session_id") or "")) or "").startswith("TK-")):
         cp = session_checkpoint(str(data.get("session_id") or ""))
         if cp:
             parts.insert(0, "[SESSION CHECKPOINT — historical, extractive, verify against files]\n" + scrub_all(cp))

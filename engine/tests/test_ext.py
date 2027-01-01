@@ -107,8 +107,8 @@ class ProtocolTests(Base):
         self.assertEqual([o["id"] for o in out], [1, 2, 3])
         self.assertEqual(out[1]["result"], {})
         tools = {t["name"]: t for t in out[2]["result"]["tools"]}
-        self.assertEqual(set(tools), {"memory_search", "memory_read", "memory_context", "memory_propose", "memory_handoff", "memory_chats"})
-        for name in ("memory_search", "memory_read", "memory_context", "memory_handoff", "memory_chats"):
+        self.assertEqual(set(tools), {"memory_search", "memory_read", "memory_context", "memory_propose", "memory_handoff", "memory_chats", "memory_tasks"})
+        for name in ("memory_search", "memory_read", "memory_context", "memory_handoff", "memory_chats", "memory_tasks"):
             self.assertTrue(tools[name]["annotations"]["readOnlyHint"])
         self.assertFalse(tools["memory_propose"]["annotations"]["readOnlyHint"])
         for t in tools.values():
@@ -409,6 +409,9 @@ class McpConfigTests(Base):
             cfg = json.loads(out[out.index("{"):])  # valid JSON with escaped backslashes
             self.assertTrue(cfg["mcpServers"]["infinity-memory"]["args"][0].endswith("infinity_mcp.py"))
         self.assertNotEqual(self.suite("mcp-config", "--agent", "vim")[0], 0)
+        rc, out, _ = self.suite("mcp-config", "--agent", "antigravity")
+        self.assertEqual(rc, 0)
+        self.assertIn('agy mcp add infinity-memory -- "<PYTHON_EXE>" "<VAULT_DIR>/.ai-memory/infinity_mcp.py"', out)
 
 
 def write_skill(root: Path, name: str, skill_md: bytes, extra=None):

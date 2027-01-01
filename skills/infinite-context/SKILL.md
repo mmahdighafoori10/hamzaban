@@ -53,4 +53,7 @@ user's own messages and checkpoints, not a full transcript. When resuming old wo
 real state of the files.
 
 To wrap a chat up for the shared memory ("wrap up for memory", "hamzaban close"), follow the `hamzaban-close` skill.
+For a TK- task tag, use `memory_handoff(topic=<task tag>, target=<your agent>)`. Use `memory_tasks(query=...)`
+to find a task and `memory_tasks(tag=..., offset=...)` for earlier reports. Follow `next_offset` until you
+have enough evidence. An unknown task requires clarification. Never substitute the most recent chat.
 To continue a chat by tag ("continue from CC-7K3QF"), follow the `hamzaban-continue` skill.

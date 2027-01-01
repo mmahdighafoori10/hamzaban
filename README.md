@@ -1,13 +1,16 @@
 # Hamzaban · همزبان
 
-**One shared memory for all your AI agents. Local, plain text, yours.**
+**Keep a task moving between AI agents with one local history.**
 
-Claude Code, Codex, ChatGPT, Gemini and the rest each remember in their own way, and none of them knows what the others did.
-Hamzaban keeps your rules, decisions, facts and the state of your projects in one folder of Markdown files on your own computer and
-hands them to every agent in the dialect that agent likes. It also gives every chat a stable **tag**, so a chat that was cut off by a
-usage limit or a closed window is never lost: open any agent and say *"continue from CX-7K3QF"*.
+Open **کارها** (Tasks), select a task and copy its continuation command. A connected agent can use
+`continue from TK-0123456789` to recover just that task. For a chat without MCP, copy the task pack and
+import the closing report when you finish. Replace the example tag with yours. [Task handoff guide](docs/tasks.md)
 
-There is no server, no account and no network code. Python standard library only. Everything stays in a folder you can read, edit and delete.
+Hamzaban keeps rules, decisions, facts and project notes in a local folder of Markdown files. Each supported chat also
+gets its own tag. After an interruption, use the tag to retrieve the available history.
+
+The core needs only the Python standard library. Autosync uses a local Graphify installation when available to
+map task relationships. Hamzaban works offline without an account.
 
 [فارسی](README.fa.md) · [How it works](docs/how-it-works.md) · [Agents](docs/agents.md) · [Continuity](docs/continuity.md) · [The app](docs/app.md) · [Privacy](docs/privacy.md) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -98,6 +101,8 @@ What the installer does, in order. The first three stay inside the Vault; every 
 Every change outside the Vault is backed up first and logged to `<Vault>/.ai-memory/logs/install.log`.
 
 ## Using it
+
+- **Find work across agents** with `memory_tasks(query="book cover")`. Pass its TK- tag to `memory_handoff` as `topic`. In a terminal inside the Vault, use `python .ai-memory/hamzaban/cli.py tasks --query "book cover"`.
 
 - **Start a new chat** in Claude Code or Codex and say *"continue from my last chat"*, or *"continue from CX-7K3QF"* (a tag from the control room).
 - **Open the control room**: on Windows the **Hamzaban همزبان** icon on your desktop or in the Start menu; on macOS, Hamzaban in Applications; anywhere, `00-Dashboard/control-room.html` in your Vault. Each chat card has a *copy "continue" command* button and a *where is it?* (کجاست؟) button.
