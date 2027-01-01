@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2 — Memory search quality
+
+- Rank every SQLite full-text match while keeping a bounded set of top results in memory. A relevant note is no longer lost because it was indexed after the first 250 matches.
+- Apply the MCP tool's readable-note rules before its result limit, so private or inactive notes cannot crowd out readable matches.
+
 ## 1.1.1 — Universal macOS application
 
 - Compile native arm64 (Apple Silicon) and x86_64 (Intel) executables and combine them into one universal Hamzaban.app and DMG.
@@ -12,10 +17,6 @@
 - The app bundles the Hamzaban source and requires Python 3.10 or newer on the Mac. The DMG is ad-hoc signed and not notarized.
 
 ## Unreleased
-
-**Memory search**
-- Rank every SQLite full-text match while keeping a bounded set of top results in memory. A relevant note is no longer lost because it was indexed after the first 250 matches.
-- Apply the MCP tool's readable-note rules before its result limit, so private or inactive notes cannot crowd out readable matches.
 
 **Installing**
 - One-line installs from a terminal (PowerShell with or without git, macOS/Linux) in the README, and `AGENTS.md`: how Codex, Claude Code or another agent installs Hamzaban for a person (dry run first, their answers before any change, `--doctor` at the end), with a prompt to paste.
